@@ -30,6 +30,7 @@ internal class TreeMapView(
     private var initialized=false;private var initial=saved
     private var multi=false
     private val visible=RectF()
+    private val titleFace=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     private val pinch=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
         override fun onScaleBegin(detector:ScaleGestureDetector):Boolean{multi=true;return true}
         override fun onScale(detector:ScaleGestureDetector):Boolean{zoom(detector.scaleFactor,detector.focusX,detector.focusY);return true}
@@ -39,7 +40,7 @@ internal class TreeMapView(
         override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
             if(!pinch.isInProgress&&!multi){tx-=distanceX;ty-=distanceY;changed()};return true
         }
-        override fun onSingleTapUp(e:MotionEvent):Boolean{
+        override fun onSingleTapConfirmed(e:MotionEvent):Boolean{
             if(multi)return false
             val x=(e.x-tx)/scale;val y=(e.y-ty)/scale
             val hit=data.firstOrNull{it.rect.contains(x,y)}?:return false
@@ -97,7 +98,7 @@ internal class TreeMapView(
             c.drawRoundRect(r,13f,13f,paint)
             if(!root){paint.style=Paint.Style.STROKE;paint.strokeWidth=1.3f;paint.color=if(done)Color.rgb(128,191,155)else Color.rgb(199,212,230);c.drawRoundRect(r,13f,13f,paint);paint.style=Paint.Style.FILL}
             if(scale>=density*0.22f){
-                paint.color=if(root)Color.WHITE else ink;paint.textSize=15f;paint.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+                paint.color=if(root)Color.WHITE else ink;paint.textSize=15f;paint.typeface=titleFace
                 c.drawText(n.title,r.left+12f,r.top+32f,paint)
                 paint.color=if(root)Color.rgb(220,231,255)else if(done)Color.rgb(35,115,76)else muted;paint.textSize=11f;paint.typeface=Typeface.DEFAULT
                 c.drawText(n.subtitle,r.left+12f,r.top+54f,paint)

@@ -4,7 +4,7 @@ import java.util.UUID
 import java.time.*
 import java.time.temporal.ChronoUnit
 
-internal data class Item(val id:String=UUID.randomUUID().toString(), val parent:String="", val title:String, val kind:String, val done:Boolean=false, val due:String="", val notes:String="", val time:Long=0, val repeat:String="none", val alarm:Boolean=false, val snooze:Long=0, val lastFire:Long=0)
+internal data class Item(val id:String=UUID.randomUUID().toString(), val parent:String="", val title:String, val kind:String, val done:Boolean=false, val due:String="", val notes:String="", val time:Long=0, val repeat:String="none", val alarm:Boolean=false, val snooze:Long=0, val lastFire:Long=0, val repeatAnchor:Long=0)
 internal fun subtree(rows:List<Item>,id:String):Set<String>{ val children=rows.groupBy{it.parent};val seen=linkedSetOf<String>();val queue=ArrayDeque<String>();queue.add(id);while(queue.isNotEmpty()){val n=queue.removeFirst();if(seen.add(n))children[n].orEmpty().forEach{queue.add(it.id)}};return seen }
 
 internal fun nextOccurrence(time:Long, repeat:String, now:Long, zone:ZoneId=ZoneId.systemDefault()):Long {
@@ -45,4 +45,26 @@ internal fun layoutTree(rows:List<Item>,root:String):List<TreePosition>{
         }
     }
     return ordered.map{(node,depth)->TreePosition(node,placed.getValue(node.id),depth)}
+}
+
+/** Keep the first scheduled day as the reference, avoiding 31 -> 28 -> 28 drift. */
+internal fun nextReminder(item:Item,now:Long,zone:ZoneId=ZoneId.systemDefault()):Long =
+    nextOccurrence(if(item.repeatAnchor>0)item.repeatAnchor else item.time,item.repeat,now,zone)
+
+/** Validate parent links in linear time, including deep imported trees. */
+internal fun validTreeLinks(rows:List<Item>):Boolean{
+    val index=rows.associateBy{it.id}
+    if(index.size!=rows.size)return false
+    val complete=HashSet<String>()
+    for(row in rows){
+        var next:Item?=row
+        val chain=LinkedHashSet<String>()
+        while(next!=null&&next.id !in complete){
+            if(!chain.add(next.id))return false
+            if(next.parent.isEmpty())break
+            next=index[next.parent]?:return false
+        }
+        complete.addAll(chain)
+    }
+    return true
 }

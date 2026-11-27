@@ -12,4 +12,11 @@ class TreeLayoutTest {
     @Test fun wideTree(){val rows=listOf(item("r"))+(1..1000).map{item("$it","r","task")};val p=layoutTree(rows,"r");assertEquals(1001,p.size);assertEquals(1000,p.drop(1).map{it.x}.toSet().size)}
     @Test fun cycleIsFinite(){val rows=listOf(item("r","b"),item("b","r"));assertEquals(2,layoutTree(rows,"r").size)}
     @Test fun recurringAndSubtree(){val z=ZoneId.of("America/Sao_Paulo");val t=LocalDateTime.of(2026,11,27,8,0).atZone(z).toInstant().toEpochMilli();assertEquals(t+86400000,nextOccurrence(t,"daily",t+1000,z));assertEquals(setOf("r","a"),subtree(listOf(item("r"),item("a","r")),"r"))}
+
+    @Test fun monthlyKeepsOriginalDay(){val zone=ZoneId.of("America/Sao_Paulo");fun t(s:String)=LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli()
+        val a=item("r").copy(time=t("2027-02-28T08:00"),repeat="monthly",repeatAnchor=t("2027-01-31T08:00"))
+        assertEquals(t("2027-03-31T08:00"),nextReminder(a,t("2027-02-28T08:01"),zone))
+        assertEquals(t("2027-04-30T08:00"),nextReminder(a,t("2027-04-01T08:00"),zone))
+    }
+    @Test fun validatesDeepTreeAndRejectsCycle(){val rows=(0..9999).map{item("$it",if(it==0)"" else "${it-1}")};assertTrue(validTreeLinks(rows));assertFalse(validTreeLinks(listOf(item("a","b"),item("b","a"))));assertFalse(validTreeLinks(listOf(item("a","missing"))))}
 }
