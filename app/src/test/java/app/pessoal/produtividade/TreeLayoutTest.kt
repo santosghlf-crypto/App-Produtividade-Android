@@ -19,4 +19,13 @@ class TreeLayoutTest {
         assertEquals(t("2027-04-30T08:00"),nextReminder(a,t("2027-04-01T08:00"),zone))
     }
     @Test fun validatesDeepTreeAndRejectsCycle(){val rows=(0..9999).map{item("$it",if(it==0)"" else "${it-1}")};assertTrue(validTreeLinks(rows));assertFalse(validTreeLinks(listOf(item("a","b"),item("b","a"))));assertFalse(validTreeLinks(listOf(item("a","missing"))))}
+
+    @Test fun movesWholeBranchWithoutAffectingSibling(){
+        val rows=listOf(item("r"),item("a","r").copy(mapX=25f,mapY=-30f),item("b","r"),item("leaf","a").copy(mapX=3f,mapY=5f))
+        val offsets=mapOffsets(layoutTree(rows,"r"))
+        assertEquals(MapOffset(25f,-30f),offsets["a"]);assertEquals(MapOffset(28f,-25f),offsets["leaf"]);assertEquals(MapOffset(),offsets["b"])
+    }
+    @Test fun movedRootAffectsAll(){val rows=listOf(item("r").copy(mapX=-100f,mapY=20f),item("a","r"),item("b","a"));assertTrue(mapOffsets(layoutTree(rows,"r")).values.all{it==MapOffset(-100f,20f)})}
+    @Test fun resetOffsets(){val rows=listOf(item("r"),item("a","r").copy(mapX=60f,mapY=80f));assertTrue(mapOffsets(layoutTree(rows.map{it.copy(mapX=0f,mapY=0f)},"r")).values.all{it==MapOffset()})}
+    @Test fun rejectInvalidOffset(){assertFalse(validMapOffset(Float.NaN,0f));assertFalse(validMapOffset(Float.POSITIVE_INFINITY,0f));assertFalse(validMapOffset(0f,MAP_OFFSET_LIMIT+1));assertTrue(validMapOffset(-10f,25f))}
 }

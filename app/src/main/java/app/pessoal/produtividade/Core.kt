@@ -4,7 +4,7 @@ import java.util.UUID
 import java.time.*
 import java.time.temporal.ChronoUnit
 
-internal data class Item(val id:String=UUID.randomUUID().toString(), val parent:String="", val title:String, val kind:String, val done:Boolean=false, val due:String="", val notes:String="", val time:Long=0, val repeat:String="none", val alarm:Boolean=false, val snooze:Long=0, val lastFire:Long=0, val repeatAnchor:Long=0)
+internal data class Item(val id:String=UUID.randomUUID().toString(), val parent:String="", val title:String, val kind:String, val done:Boolean=false, val due:String="", val notes:String="", val time:Long=0, val repeat:String="none", val alarm:Boolean=false, val snooze:Long=0, val lastFire:Long=0, val repeatAnchor:Long=0, val mapX:Float=0f, val mapY:Float=0f)
 internal fun subtree(rows:List<Item>,id:String):Set<String>{ val children=rows.groupBy{it.parent};val seen=linkedSetOf<String>();val queue=ArrayDeque<String>();queue.add(id);while(queue.isNotEmpty()){val n=queue.removeFirst();if(seen.add(n))children[n].orEmpty().forEach{queue.add(it.id)}};return seen }
 
 internal fun nextOccurrence(time:Long, repeat:String, now:Long, zone:ZoneId=ZoneId.systemDefault()):Long {
@@ -68,3 +68,17 @@ internal fun validTreeLinks(rows:List<Item>):Boolean{
     }
     return true
 }
+
+/** Each node stores a relative offset; descendants inherit their ancestors' offsets. */
+internal const val MAP_OFFSET_LIMIT=1_000_000f
+internal data class MapOffset(val x:Float=0f,val y:Float=0f)
+internal fun mapOffsets(nodes:List<TreePosition>):Map<String,MapOffset>{
+    val result=HashMap<String,MapOffset>(nodes.size)
+    for(position in nodes){
+        val item=position.item
+        val parent=result[item.parent]?:MapOffset()
+        result[item.id]=MapOffset(parent.x+item.mapX,parent.y+item.mapY)
+    }
+    return result
+}
+internal fun validMapOffset(x:Float,y:Float)=x.isFinite()&&y.isFinite()&&kotlin.math.abs(x)<=MAP_OFFSET_LIMIT&&kotlin.math.abs(y)<=MAP_OFFSET_LIMIT

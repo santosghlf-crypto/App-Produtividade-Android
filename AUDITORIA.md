@@ -19,3 +19,11 @@ GitHub Actions: testes unitários de layout, vínculos, recorrência; assembleDe
 - Interface ainda usa Views nativas e listas de cartões; dados e backups grandes podem causar trabalho na thread principal. Próxima etapa: paginação de todas as telas e I/O em executor.
 - APK é de desenvolvimento. A chave de assinatura da v1.0 não foi preservada pelo runner; exportar backup antes de desinstalar se o Android rejeitar a atualização. Cache da chave de debug da v1.1 é melhor esforço, não assinatura de produção.
 - Sem sincronização em nuvem. Não foram realizados testes físicos de toque, zoom, alarme e migração.
+
+## Revisão 1.2 — interface e mapa
+- Cabeçalho único, seletor de árvore compacto, menu contextual, cartões de ramos compactos e ações principais em grafite.
+- Mapa com cápsulas de largura variável (76–154 unidades), linhas curvas, grade discreta e ferramentas flutuantes.
+- Modo Mover: arrastar um nó desloca seus descendentes, sem mudar os vínculos. Toques normais abrem os itens. Pinça ou gesto cancelado desfaz o arraste ainda não salvo.
+- Posições relativas persistidas na coluna mapX/mapY; gravação somente ao soltar. Migração SQLite v1/v2 → v3 sem apagar itens; exportação e importação com posições e compatibilidade com backups antigos. O layout automático de base pode mudar quando novos nós são adicionados; os deslocamentos personalizados são mantidos.
+- Auto-organizar limpa apenas as posições da árvore selecionada, com confirmação. Zoom e enquadramento animados respeitam a configuração de animações do sistema.
+- Testes de deslocamento de descendentes, isolamento dos irmãos, reset e validação de coordenadas. Teste em aparelho real continua necessário.
