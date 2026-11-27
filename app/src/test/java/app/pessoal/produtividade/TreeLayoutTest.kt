@@ -1,0 +1,15 @@
+package app.pessoal.produtividade
+import org.junit.Test
+import org.junit.Assert.*
+import java.time.*
+class TreeLayoutTest {
+    private fun item(id:String,parent:String="",kind:String="project")=Item(id=id,parent=parent,title=id,kind=kind)
+    @Test fun singleRoot(){val p=layoutTree(listOf(item("r",kind="goal")),"r");assertEquals(1,p.size);assertEquals(0,p[0].depth);assertEquals(0f,p[0].x,0.001f)}
+    @Test fun branchesAndDepth(){val rows=listOf(item("r",kind="goal"),item("a","r"),item("b","r"),item("c","a","task"),item("d","a","task"),item("e","b","task"));val m=layoutTree(rows,"r").associateBy{it.item.id};assertEquals(6,m.size);assertEquals(2,m.getValue("e").depth);assertTrue(m.getValue("c").x<m.getValue("d").x);assertTrue(m.getValue("d").x<m.getValue("e").x);assertEquals(0.5f,m.getValue("a").x,0.001f)}
+    @Test fun isolatesTrees(){val rows=listOf(item("r"),item("a","r"),item("z"),item("b","z"));assertEquals(setOf("r","a"),layoutTree(rows,"r").map{it.item.id}.toSet())}
+    @Test fun missingRoot(){assertTrue(layoutTree(emptyList(),"r").isEmpty())}
+    @Test fun deepTreeDoesNotOverflow(){val rows=(0..4999).map{item("$it",if(it==0)"" else "${it-1}")};val p=layoutTree(rows,"0");assertEquals(5000,p.size);assertEquals(4999,p.last().depth)}
+    @Test fun wideTree(){val rows=listOf(item("r"))+(1..1000).map{item("$it","r","task")};val p=layoutTree(rows,"r");assertEquals(1001,p.size);assertEquals(1000,p.drop(1).map{it.x}.toSet().size)}
+    @Test fun cycleIsFinite(){val rows=listOf(item("r","b"),item("b","r"));assertEquals(2,layoutTree(rows,"r").size)}
+    @Test fun recurringAndSubtree(){val z=ZoneId.of("America/Sao_Paulo");val t=LocalDateTime.of(2026,11,27,8,0).atZone(z).toInstant().toEpochMilli();assertEquals(t+86400000,nextOccurrence(t,"daily",t+1000,z));assertEquals(setOf("r","a"),subtree(listOf(item("r"),item("a","r")),"r"))}
+}

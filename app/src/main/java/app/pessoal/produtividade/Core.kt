@@ -17,3 +17,32 @@ internal fun nextOccurrence(time:Long, repeat:String, now:Long, zone:ZoneId=Zone
     while(!candidate(count).isAfter(today))count++
     return candidate(count).toInstant().toEpochMilli()
 }
+
+/** Logical positions: horizontal leaf order, vertical depth. No recursion. */
+internal data class TreePosition(val item:Item,val x:Float,val depth:Int)
+internal fun layoutTree(rows:List<Item>,root:String):List<TreePosition>{
+    val byId=rows.associateBy{it.id}
+    val children=rows.groupBy{it.parent}
+    val top=byId[root]?:return emptyList()
+    val visited=HashSet<String>()
+    val ordered=ArrayList<Pair<Item,Int>>()
+    val stack=ArrayDeque<Pair<Item,Int>>()
+    stack.add(top to 0)
+    while(stack.isNotEmpty()){
+        val (node,depth)=stack.removeLast()
+        if(!visited.add(node.id))continue
+        ordered.add(node to depth)
+        children[node.id].orEmpty().asReversed().forEach{if(it.id !in visited)stack.add(it to depth+1)}
+    }
+    val placed=HashMap<String,Float>()
+    // Leaves must be assigned in left-to-right DFS order, not reversed postorder.
+    var leaf=0f
+    ordered.forEach{(node,_)->if(children[node.id].orEmpty().none{it.id in visited}){placed[node.id]=leaf;leaf+=1f}}
+    ordered.asReversed().forEach{(node,_)->
+        if(node.id !in placed){
+            val xs=children[node.id].orEmpty().mapNotNull{placed[it.id]}
+            placed[node.id]=if(xs.isEmpty()){val x=leaf;leaf+=1f;x}else (xs.first()+xs.last())/2f
+        }
+    }
+    return ordered.map{(node,depth)->TreePosition(node,placed.getValue(node.id),depth)}
+}

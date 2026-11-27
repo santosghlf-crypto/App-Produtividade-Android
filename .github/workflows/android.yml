@@ -26,7 +26,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug
+      - name: Restaurar chave de testes para futuras atualizações
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: produtividade-debug-signing-v2
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk Produtividade.apk
       - uses: actions/upload-artifact@v4
         with:
