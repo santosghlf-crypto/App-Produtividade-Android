@@ -82,3 +82,9 @@ internal fun mapOffsets(nodes:List<TreePosition>):Map<String,MapOffset>{
     return result
 }
 internal fun validMapOffset(x:Float,y:Float)=x.isFinite()&&y.isFinite()&&kotlin.math.abs(x)<=MAP_OFFSET_LIMIT&&kotlin.math.abs(y)<=MAP_OFFSET_LIMIT
+
+/** Convert touch displacement in screen pixels to map units, preserving limits. */
+internal fun boundedMapDelta(x:Float,y:Float,dx:Float,dy:Float,scale:Float):MapOffset{
+    if(!scale.isFinite()||scale<=0f||!dx.isFinite()||!dy.isFinite()||!validMapOffset(x,y))return MapOffset()
+    return MapOffset((dx/scale).coerceIn(-MAP_OFFSET_LIMIT-x,MAP_OFFSET_LIMIT-x),(dy/scale).coerceIn(-MAP_OFFSET_LIMIT-y,MAP_OFFSET_LIMIT-y))
+}

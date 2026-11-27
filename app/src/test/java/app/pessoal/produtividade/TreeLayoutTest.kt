@@ -28,4 +28,7 @@ class TreeLayoutTest {
     @Test fun movedRootAffectsAll(){val rows=listOf(item("r").copy(mapX=-100f,mapY=20f),item("a","r"),item("b","a"));assertTrue(mapOffsets(layoutTree(rows,"r")).values.all{it==MapOffset(-100f,20f)})}
     @Test fun resetOffsets(){val rows=listOf(item("r"),item("a","r").copy(mapX=60f,mapY=80f));assertTrue(mapOffsets(layoutTree(rows.map{it.copy(mapX=0f,mapY=0f)},"r")).values.all{it==MapOffset()})}
     @Test fun rejectInvalidOffset(){assertFalse(validMapOffset(Float.NaN,0f));assertFalse(validMapOffset(Float.POSITIVE_INFINITY,0f));assertFalse(validMapOffset(0f,MAP_OFFSET_LIMIT+1));assertTrue(validMapOffset(-10f,25f))}
+
+    @Test fun dragRespectsZoom(){assertEquals(MapOffset(20f,-10f),boundedMapDelta(0f,0f,40f,-20f,2f));assertEquals(MapOffset(80f,-40f),boundedMapDelta(0f,0f,40f,-20f,0.5f))}
+    @Test fun dragClampsAndRejectsInvalidScale(){assertEquals(MapOffset(5f,0f),boundedMapDelta(MAP_OFFSET_LIMIT-5f,0f,100f,0f,1f));assertEquals(MapOffset(),boundedMapDelta(0f,0f,50f,10f,0f))}
 }

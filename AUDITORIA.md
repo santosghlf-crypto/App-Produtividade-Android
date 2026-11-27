@@ -27,3 +27,10 @@ GitHub Actions: testes unitários de layout, vínculos, recorrência; assembleDe
 - Posições relativas persistidas na coluna mapX/mapY; gravação somente ao soltar. Migração SQLite v1/v2 → v3 sem apagar itens; exportação e importação com posições e compatibilidade com backups antigos. O layout automático de base pode mudar quando novos nós são adicionados; os deslocamentos personalizados são mantidos.
 - Auto-organizar limpa apenas as posições da árvore selecionada, com confirmação. Zoom e enquadramento animados respeitam a configuração de animações do sistema.
 - Testes de deslocamento de descendentes, isolamento dos irmãos, reset e validação de coordenadas. Teste em aparelho real continua necessário.
+
+## Revisão 1.3
+- Aparência clara, escura ou do sistema, persistida. Paleta própria para mapa, painéis e componentes; estilos nativos separados para calendário, seletores de data/hora e confirmações.
+- Painéis de ação e formulários principais em bottom sheets nativas, campos preenchidos e ações agrupadas.
+- Arraste com eventos de toque diretos, limite de movimento, suporte a toque prolongado e cancelamento por pinça. Ferramentas fora da área do mapa. O modo de edição permite arrastar imediatamente. A alteração do ramo pai rejeita ciclos e mantém tarefas.
+- Foco: opções rápidas e duração personalizada de 1–240 minutos, persistida. Alteração antes de iniciar a sessão; para mudar durante uma sessão é preciso encerrá-la.
+- Dois novos testes de transformação de coordenadas e limites. Não substituem validação de gestos, teclado e tema em dispositivo real.
