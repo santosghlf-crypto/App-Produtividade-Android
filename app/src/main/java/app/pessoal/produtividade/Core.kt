@@ -88,3 +88,15 @@ internal fun boundedMapDelta(x:Float,y:Float,dx:Float,dy:Float,scale:Float):MapO
     if(!scale.isFinite()||scale<=0f||!dx.isFinite()||!dy.isFinite()||!validMapOffset(x,y))return MapOffset()
     return MapOffset((dx/scale).coerceIn(-MAP_OFFSET_LIMIT-x,MAP_OFFSET_LIMIT-x),(dy/scale).coerceIn(-MAP_OFFSET_LIMIT-y,MAP_OFFSET_LIMIT-y))
 }
+
+/** Preserve the original layout and hide only descendants of collapsed nodes. */
+internal fun visibleTreePositions(nodes:List<TreePosition>,collapsed:Set<String>):List<TreePosition>{
+    if(collapsed.isEmpty())return nodes
+    val hidden=HashSet<String>()
+    val visible=ArrayList<TreePosition>(nodes.size)
+    for(n in nodes){
+        if(n.item.parent in hidden||n.item.parent in collapsed)hidden.add(n.item.id)
+        else visible.add(n)
+    }
+    return visible
+}

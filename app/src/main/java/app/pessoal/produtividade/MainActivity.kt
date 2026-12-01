@@ -37,6 +37,8 @@ class MainActivity:Activity(){
     private var renderedTab=""
     private var mapState:TreeMapView.Camera?=null
     private var mapMoveMode=false
+    private val collapsedBranches=mutableSetOf<String>()
+    private var pendingMapFocus:String?=null
     private lateinit var store:Store;private lateinit var body:LinearLayout;private lateinit var nav:LinearLayout
     private var rows=listOf<Item>();private var tab="Metas";private var root="raiz";private var folder="raiz";private var filter="Pendentes";private var search="";private var day=LocalDate.now();private var previousExact=false
     private val handler=Handler(Looper.getMainLooper());private var clock:TextView?=null;private var focusMinutes=25;private var focusTask="";private var taskLimit=100;private var currentScroll:ScrollView?=null;private var renderedKey=""
@@ -235,7 +237,9 @@ class MainActivity:Activity(){
     private fun format(t:Long)=Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm"))
     private fun confirmDelete(x:Item){if(x.kind=="goal"&&rows.count{it.kind=="goal"}<=1){say("Mantenha pelo menos uma árvore de metas.");return};AlertDialog.Builder(this).setTitle("Excluir ${x.title}?").setMessage("Os itens dentro dele também serão excluídos.").setNegativeButton("Cancelar",null).setPositiveButton("Excluir"){_,_->val ids=subtree(rows,x.id);ids.forEach{Alerts.cancel(this,it)};store.delete(ids);render()}.show()}
     private fun editNode(old:Item?,parent:String,kind:String){
-        val (scroll,c)=form();val name=field(c,"Nome",old?.title.orEmpty());val notes=field(c,"Observações",old?.notes.orEmpty(),true)
+        val (scroll,c)=form()
+        if(old==null&&kind!="goal"){add(c,label("Dentro de: "+breadcrumb(parent),12f,muted),8)}
+        val name=field(c,"Nome",old?.title.orEmpty());val notes=field(c,"Observações",old?.notes.orEmpty(),true)
         var type=kind;var parentId=parent;var due=old?.due.orEmpty();var time=old?.time?:0L
         val alarm=Switch(this).apply{text="Som de alarme";setTextColor(navy);isChecked=old?.alarm?:false;minHeight=dp(48)}
         if(kind in setOf("project","area")){
@@ -259,13 +263,13 @@ class MainActivity:Activity(){
             add(c,alarm,4);updateTime()
         }
         val remove:(()->Unit)?=if(old!=null&&(kind!="goal"||rows.count{it.kind=="goal"}>1)){{confirmDelete(old)}}else null
-        val d=sheet(if(old==null)"${if(kind=="task")"Nova" else "Novo"} ${kindName(kind).lowercase()}" else "Editar ${kindName(kind).lowercase()}",content=scroll,saveLabel="Salvar",delete=remove){dialog->
+        val d=sheet(if(old==null){when{kind=="task"->"Nova tarefa";kind=="goal"->"Nova meta";parent==root->"Novo ramo";else->"Novo sub-ramo"}}else "Editar ${kindName(kind).lowercase()}",content=scroll,saveLabel="Salvar",delete=remove){dialog->
             val t=name.text.toString().trim()
             if(t.isEmpty()||t.length>120||notes.text.length>3000){name.error="Nome de 1 a 120 caracteres; observações até 3000";return@sheet}
             if(time>0&&time<=System.currentTimeMillis()&&time!=old?.time){say("Escolha um horário futuro.");return@sheet}
             val latest=old?.let{store.get(it.id)}
             val x=(latest?:Item(title=t,kind=type)).copy(title=t,kind=type,parent=parentId,notes=notes.text.toString(),due=due,time=time,alarm=alarm.isChecked,snooze=0,lastFire=0,mapX=if(latest!=null&&latest.parent!=parentId)0f else latest?.mapX?:0f,mapY=if(latest!=null&&latest.parent!=parentId)0f else latest?.mapY?:0f)
-            store.save(x);Alerts.cancel(this,x.id);Alerts.schedule(this,x);if(type=="goal"){root=x.id;folder=x.id};dialog.dismiss();render()
+            store.save(x);Alerts.cancel(this,x.id);Alerts.schedule(this,x);if(type=="goal"){root=x.id;folder=x.id};if(tab=="Mapa"&&old==null){var ancestor:String?=parentId;val visited=HashSet<String>();while(ancestor!=null&&visited.add(ancestor)){collapsedBranches.remove(ancestor);ancestor=byId[ancestor]?.parent?.takeIf{it.isNotEmpty()}};pendingMapFocus=x.id};dialog.dismiss();render()
             if(time>0&&(!Alerts.exact(this)||(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)))permissions()
         };showSheet(d)
     }
@@ -327,12 +331,15 @@ class MainActivity:Activity(){
     }
     private fun results(){title("Cada passo conta.","Acompanhe o progresso das suas metas.");val c=card();add(c,label(rows.find{it.id==root}?.title.orEmpty(),22f,navy,true));progress(c,treeTasks(root));add(body,c);rows.filter{it.parent==root&&it.kind!="task"}.forEach{x->val a=card();add(a,label(x.title,19f,navy,true));progress(a,treeTasks(x.id));add(body,a)};val tasks=treeTasks(root);val overdue=tasks.count{!it.done&&it.due.isNotBlank()&&it.due<LocalDate.now().toString()};add(body,label("$overdue tarefas atrasadas",18f,navy,true))}
     private fun map(){
-        val nodes=layoutTree(rows,root)
-        val toolbar=line();val info=column();add(info,label(byId[root]?.title.orEmpty(),16f,navy,true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END},0);add(info,label("${nodes.size} ${if(nodes.size==1)"nó" else "nós"}",12f,muted),0);toolbar.addView(info,LinearLayout.LayoutParams(0,-2,1f))
-        compactIcon(toolbar,R.drawable.ic_lists,"Navegar em lista"){val data=nodes.map{it.item};choices("Navegar pela árvore",data.map{breadcrumb(it.id)}){i->openMapNode(data[i])}}
+        val allNodes=layoutTree(rows,root)
+        val nodes=visibleTreePositions(allNodes,collapsedBranches)
+        val levels=(allNodes.maxOfOrNull{it.depth}?:0)+1
+        val toolbar=line();val info=column();add(info,label(byId[root]?.title.orEmpty(),16f,navy,true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END},0);add(info,label("$levels ${if(levels==1)"nível" else "níveis"} · ${nodes.size}/${allNodes.size} visíveis",12f,muted),0);toolbar.addView(info,LinearLayout.LayoutParams(0,-2,1f))
+        compactIcon(toolbar,R.drawable.ic_lists,"Navegar em lista"){val data=allNodes.map{it.item};choices("Navegar pela árvore",data.map{breadcrumb(it.id)}){i->openMapNode(data[i])}}
         add(body,toolbar,8)
-        val tree=TreeMapView(this,nodes,mapState,dark,{mapState=it},{openMapNode(it)},{id,x,y->store.moveMapNode(id,x,y);rows=store.all();byId=rows.associateBy{it.id};byParent=rows.groupBy{it.parent}})
+        val tree=TreeMapView(this,nodes,mapState,dark,collapsedBranches.toSet(),{mapState=it},{openMapNode(it)},{id,x,y->store.moveMapNode(id,x,y);rows=store.all();byId=rows.associateBy{it.id};byParent=rows.groupBy{it.parent}})
         tree.setMoveMode(mapMoveMode)
+        pendingMapFocus?.let{id->tree.post{tree.centerNode(id);pendingMapFocus=null}}
         val mode=line();val hint=label(if(mapMoveMode)"Toque e arraste um nó. Os filhos vão junto." else "Segure um nó para mover · pinça para zoom",12f,muted)
         val toggle=button(if(mapMoveMode)"Concluir" else "Editar layout",mapMoveMode){}
         toggle.setOnClickListener{mapMoveMode=!mapMoveMode;tree.setMoveMode(mapMoveMode);toggle.text=if(mapMoveMode)"Concluir" else "Editar layout";toggle.background=ripple(if(mapMoveMode)primary else pale,22);toggle.setTextColor(if(mapMoveMode)onPrimary else navy);hint.text=if(mapMoveMode)"Toque e arraste um nó. Os filhos vão junto." else "Segure um nó para mover · pinça para zoom"}
@@ -343,22 +350,31 @@ class MainActivity:Activity(){
         listOf(Triple(R.drawable.ic_add,"Ampliar",{tree.zoomBy(1.25f)}),Triple(R.drawable.ic_minus,"Reduzir",{tree.zoomBy(0.8f)}),Triple(R.drawable.ic_fit,"Enquadrar árvore",{tree.fit()}),Triple(R.drawable.ic_center,"Centralizar raiz",{tree.centerRoot()})).forEach{(icon,desc,act)->tools.addView(iconButton(icon,desc,false,act),LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(3)})}
         
         body.addView(frame,LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(8)});add(body,tools,6)
-        val bottom=line();bottom.addView(button("Auto-organizar"){AlertDialog.Builder(this).setTitle("Restaurar organização automática?").setMessage("As posições personalizadas desta árvore serão redefinidas. Nenhuma tarefa será apagada.").setNegativeButton("Cancelar",null).setPositiveButton("Organizar"){_,_->store.resetMap(subtree(rows,root));mapState=null;render()}.show()},LinearLayout.LayoutParams(0,dp(48),1f))
-        compactIcon(bottom,R.drawable.ic_add,"Adicionar à árvore",true){val top=store.get(root)?:return@compactIcon;openMapNode(top)}
+        val bottom=line();if(collapsedBranches.any{it in allNodes.map{n->n.item.id}.toSet()}){compactIcon(bottom,R.drawable.ic_expand,"Expandir todos"){collapsedBranches.removeAll(allNodes.map{it.item.id}.toSet());mapState=null;render()}}
+        bottom.addView(button("Auto-organizar"){AlertDialog.Builder(this).setTitle("Restaurar organização automática?").setMessage("As posições personalizadas desta árvore serão redefinidas. Nenhuma tarefa será apagada.").setNegativeButton("Cancelar",null).setPositiveButton("Organizar"){_,_->store.resetMap(subtree(rows,root));mapState=null;render()}.show()},LinearLayout.LayoutParams(0,dp(48),1f))
+        compactIcon(bottom,R.drawable.ic_add,"Adicionar ramo ou sub-ramo",true){val parents=allNodes.map{it.item}.filter{it.kind in setOf("goal","area","project")};choices("Em qual ramo criar?",parents.map{breadcrumb(it.id)}){i->editNode(null,parents[i].id,"project")}}
         add(body,bottom,0)
     }
     private fun openMapNode(item:Item){
         val x=store.get(item.id)?:return
-        val options=if(x.kind=="task")listOf("Editar tarefa","Alterar ramo pai","Mover no mapa","Excluir")else listOf("Abrir ramo","Adicionar tarefa","Adicionar ramo","Editar","Alterar ramo pai","Mover no mapa","Excluir")
-        val actions=if(x.kind=="task")options else if(x.kind=="goal")options.filter{it!="Alterar ramo pai"&&it!="Excluir"}else options
-        val icons=actions.map{when(it){"Adicionar tarefa","Adicionar ramo"->R.drawable.ic_add;"Mover no mapa"->R.drawable.ic_move;"Excluir"->R.drawable.ic_close;"Alterar ramo pai","Abrir ramo"->R.drawable.ic_goals;else->R.drawable.ic_edit}}
+        val isBranch=x.kind in setOf("goal","area","project")
+        val hasChildren=byParent[x.id].orEmpty().isNotEmpty()
+        val addBranch=if(x.kind=="goal")"Criar ramo" else "Criar sub-ramo"
+        val collapse=if(x.id in collapsedBranches)"Expandir sub-ramos" else "Recolher sub-ramos"
+        val actions=buildList {
+            if(isBranch){add(addBranch);add("Adicionar tarefa");if(hasChildren)add(collapse);add("Abrir ramo");add("Editar")}else add("Editar tarefa")
+            if(x.kind!="goal")add("Alterar ramo pai")
+            add("Mover no mapa");if(x.kind!="goal")add("Excluir")
+        }
+        val icons=actions.map{when(it){addBranch,"Adicionar tarefa"->R.drawable.ic_add;collapse->R.drawable.ic_expand;"Mover no mapa"->R.drawable.ic_move;"Excluir"->R.drawable.ic_close;"Alterar ramo pai","Abrir ramo"->R.drawable.ic_goals;else->R.drawable.ic_edit}}
         choices(x.title,actions,icons){i->when(actions[i]){
+            addBranch->editNode(null,x.id,"project")
+            collapse->{if(!collapsedBranches.add(x.id))collapsedBranches.remove(x.id);pendingMapFocus=x.id;render()}
             "Editar tarefa","Editar"->editNode(x,x.parent,x.kind)
             "Abrir ramo"->{folder=x.id;tab="Metas";render()}
             "Adicionar tarefa"->editNode(null,x.id,"task")
-            "Adicionar ramo"->editNode(null,x.id,"project")
             "Alterar ramo pai"->reparent(x)
-            "Mover no mapa"->{mapMoveMode=true;render()}
+            "Mover no mapa"->{mapMoveMode=true;var ancestor=byId[x.parent];val seen=HashSet<String>();while(ancestor!=null&&seen.add(ancestor.id)){collapsedBranches.remove(ancestor.id);ancestor=byId[ancestor.parent]};pendingMapFocus=x.id;render()}
             "Excluir"->confirmDelete(x)
         }}
     }

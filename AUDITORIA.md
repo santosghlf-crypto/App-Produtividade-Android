@@ -34,3 +34,9 @@ GitHub Actions: testes unitários de layout, vínculos, recorrência; assembleDe
 - Arraste com eventos de toque diretos, limite de movimento, suporte a toque prolongado e cancelamento por pinça. Ferramentas fora da área do mapa. O modo de edição permite arrastar imediatamente. A alteração do ramo pai rejeita ciclos e mantém tarefas.
 - Foco: opções rápidas e duração personalizada de 1–240 minutos, persistida. Alteração antes de iniciar a sessão; para mudar durante uma sessão é preciso encerrá-la.
 - Dois novos testes de transformação de coordenadas e limites. Não substituem validação de gestos, teclado e tema em dispositivo real.
+
+## Revisão 1.4
+- Criação explícita de ramos e sub-ramos em qualquer nível, com caminho do pai no formulário e foco no nó criado.
+- Recolher/expandir descendentes sem apagar dados, mantendo posições do layout completo; indicador de profundidade e quantidade visível.
+- O botão + permite escolher o ramo pai. Tarefas permanecem folhas; ramos/áreas/projetos podem conter outros ramos e tarefas.
+- Estado de recolhimento temporário na sessão, sem mudança no banco. Três testes novos para hierarquias profundas, recolhimento e deslocamentos herdados. Validação de interação em aparelho ainda necessária.

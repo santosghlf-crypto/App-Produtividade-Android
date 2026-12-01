@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "app.pessoal.produtividade"
     compileSdk = 35
-    defaultConfig { applicationId = "app.pessoal.produtividade"; minSdk = 26; targetSdk = 34; versionCode = 4; versionName = "1.3.0" }
+    defaultConfig { applicationId = "app.pessoal.produtividade"; minSdk = 26; targetSdk = 34; versionCode = 5; versionName = "1.4.0" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildTypes { release { isMinifyEnabled = false } }

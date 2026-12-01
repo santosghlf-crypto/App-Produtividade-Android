@@ -10,7 +10,7 @@ import android.view.animation.DecelerateInterpolator
 
 /** A native map: local branch offsets, a bounded viewport and explicit move mode. */
 internal class TreeMapView(
-    context:Context,nodes:List<TreePosition>,saved:Camera?,private val dark:Boolean,
+    context:Context,nodes:List<TreePosition>,saved:Camera?,private val dark:Boolean,private val collapsed:Set<String>,
     private val onCamera:(Camera)->Unit,private val onNode:(Item)->Unit,
     private val onMove:(String,Float,Float)->Unit
 ):View(context){
@@ -33,11 +33,12 @@ internal class TreeMapView(
     private val offsets=mapOffsets(nodes)
     private val data=nodes.map{p->
         val root=p.item.kind=="goal"
-        val w=(textPaint.measureText(p.item.title)+42f).coerceIn(if(root)104f else 76f,if(root)154f else 126f)
+        val display=if(p.item.id in collapsed)"▸ "+p.item.title else p.item.title
+        val w=(textPaint.measureText(display)+42f).coerceIn(if(root)104f else 76f,if(root)154f else 126f)
         val h=if(root)42f else 36f
         val offset=offsets[p.item.id]?:MapOffset()
         val x=p.x*156f+100f+offset.x;val y=p.depth*86f+38f+offset.y
-        Node(p.item,RectF(x-w/2,y-h/2,x+w/2,y+h/2),TextUtils.ellipsize(p.item.title,textPaint,w-32f,TextUtils.TruncateAt.END).toString(),p.item.mapX,p.item.mapY)
+        Node(p.item,RectF(x-w/2,y-h/2,x+w/2,y+h/2),TextUtils.ellipsize(display,textPaint,w-32f,TextUtils.TruncateAt.END).toString(),p.item.mapX,p.item.mapY)
     }
     private val index=data.associateBy{it.item.id}
     private val children=data.groupBy{it.item.parent}
@@ -86,6 +87,7 @@ internal class TreeMapView(
     private fun fitScale()=minOf(width/bounds.width(),height/bounds.height(),density*1.4f).coerceAtLeast(0.000001f)
     fun fit(animate:Boolean=true){if(width<=0||height<=0)return;val s=fitScale();cameraTo(s,width/2f-bounds.centerX()*s,height/2f-bounds.centerY()*s,animate)}
     fun centerRoot(animate:Boolean=true){if(width<=0||height<=0)return;val r=data.firstOrNull()?.rect?:return;val s=density.coerceAtLeast(fitScale());cameraTo(s,width/2f-r.centerX()*s,42*density-r.top*s,animate)}
+    fun centerNode(id:String){if(width<=0||height<=0)return;val r=index[id]?.rect?:return;val s=maxOf(scale,density);cameraTo(s,width/2f-r.centerX()*s,height/2f-r.centerY()*s,true)}
     fun zoomBy(factor:Float,x:Float=width/2f,y:Float=height/2f){val s=zoomScale(factor);val ratio=s/scale;cameraTo(s,x-(x-tx)*ratio,y-(y-ty)*ratio,true)}
     private fun zoomScale(factor:Float)=(scale*factor).coerceIn(minOf(fitScale(),density*0.25f),density*3.2f)
     private fun zoom(factor:Float,x:Float,y:Float){val s=zoomScale(factor);val ratio=s/scale;tx=x-(x-tx)*ratio;ty=y-(y-ty)*ratio;scale=s;changed()}

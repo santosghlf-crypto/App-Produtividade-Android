@@ -31,4 +31,22 @@ class TreeLayoutTest {
 
     @Test fun dragRespectsZoom(){assertEquals(MapOffset(20f,-10f),boundedMapDelta(0f,0f,40f,-20f,2f));assertEquals(MapOffset(80f,-40f),boundedMapDelta(0f,0f,40f,-20f,0.5f))}
     @Test fun dragClampsAndRejectsInvalidScale(){assertEquals(MapOffset(5f,0f),boundedMapDelta(MAP_OFFSET_LIMIT-5f,0f,100f,0f,1f));assertEquals(MapOffset(),boundedMapDelta(0f,0f,50f,10f,0f))}
+
+    @Test fun nestedBranchesRemainIndependent(){
+        val rows=listOf(item("r",kind="goal"),item("a","r"),item("b","a"),item("c","b"),item("d","c","task"),item("s","r","task"))
+        val all=layoutTree(rows,"r");assertEquals(4,all.first{it.item.id=="d"}.depth)
+        val folded=visibleTreePositions(all,setOf("a"))
+        assertEquals(listOf("r","a","s"),folded.map{it.item.id});assertEquals(all.first{it.item.id=="s"},folded.last())
+        assertEquals(all,visibleTreePositions(all,emptySet()))
+    }
+    @Test fun nestedCollapseAndExpand(){
+        val all=layoutTree(listOf(item("r"),item("a","r"),item("b","a"),item("c","b")),"r")
+        assertEquals(listOf("r","a"),visibleTreePositions(all,setOf("a","b")).map{it.item.id})
+        assertEquals(listOf("r","a","b"),visibleTreePositions(all,setOf("b")).map{it.item.id})
+    }
+    @Test fun hiddenDescendantsInheritMovedBranch(){
+        val rows=listOf(item("r"),item("a","r").copy(mapX=30f,mapY=10f),item("b","a"),item("c","b"))
+        val all=layoutTree(rows,"r");val folded=visibleTreePositions(all,setOf("a"))
+        assertEquals(MapOffset(30f,10f),mapOffsets(folded)["a"]);assertEquals(MapOffset(30f,10f),mapOffsets(all)["c"])
+    }
 }
