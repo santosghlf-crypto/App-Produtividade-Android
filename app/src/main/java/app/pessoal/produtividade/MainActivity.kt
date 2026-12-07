@@ -177,6 +177,9 @@ class MainActivity:Activity(){
             })
         }else{
             add(c,label("Porta: ${LocalMcp.PORT} · chave exclusiva da sessão",13f,muted))
+            val keyView=label("",12f,navy).apply{typeface=Typeface.MONOSPACE;setTextIsSelectable(true);visibility=View.GONE}
+            add(c,button("Mostrar / ocultar chave"){if(keyView.visibility==View.GONE){keyView.text=current.token;keyView.visibility=View.VISIBLE}else{keyView.text="";keyView.visibility=View.GONE}})
+            add(c,keyView,6)
             add(c,button("Copiar chave de acesso"){
                 val clipboard=getSystemService(android.content.ClipboardManager::class.java)
                 val clip=android.content.ClipData.newPlainText("Chave MCP",current.token)
