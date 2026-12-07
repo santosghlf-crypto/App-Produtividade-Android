@@ -40,3 +40,8 @@ GitHub Actions: testes unitários de layout, vínculos, recorrência; assembleDe
 - Recolher/expandir descendentes sem apagar dados, mantendo posições do layout completo; indicador de profundidade e quantidade visível.
 - O botão + permite escolher o ramo pai. Tarefas permanecem folhas; ramos/áreas/projetos podem conter outros ramos e tarefas.
 - Estado de recolhimento temporário na sessão, sem mudança no banco. Três testes novos para hierarquias profundas, recolhimento e deslocamentos herdados. Validação de interação em aparelho ainda necessária.
+
+## Revisão 1.5 — agente MCP local
+- Sessão desligada por padrão, bind somente em 127.0.0.1, chave aleatória de 256 bits por sessão, comparação em tempo constante, limite de tamanho e timeout. Encerramento ao sair do app.
+- Leitura por padrão; escrita por opção explícita. Operações restritas, sem comandos arbitrários, sem exclusão. Escritas usam a lógica de alarmes e a mesma thread principal das edições da interface. Ponte MCP via stdio no computador e ADB USB; sem hospedagem remota.
+- Testes de rejeição de ciclos e da ponte Python. Necessita teste integrado real e revisão de segurança antes de qualquer exposição remota.

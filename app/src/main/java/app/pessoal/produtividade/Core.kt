@@ -100,3 +100,12 @@ internal fun visibleTreePositions(nodes:List<TreePosition>,collapsed:Set<String>
     }
     return visible
 }
+
+/** Reparent only tree items, within the same tree, without cycles. */
+internal fun canMoveTreeItem(rows:List<Item>,id:String,parent:String):Boolean{
+    val index=rows.associateBy{it.id};val x=index[id]?:return false;val p=index[parent]?:return false
+    if(x.kind !in setOf("area","project","task")||p.kind !in setOf("goal","area","project")||parent in subtree(rows,id))return false
+    fun rootOf(start:Item):String?{var n=start;val seen=HashSet<String>();while(seen.add(n.id)){if(n.parent.isEmpty())return if(n.kind=="goal")n.id else null;n=index[n.parent]?:return null};return null}
+    val root=rootOf(x)?:return false
+    return rootOf(p)==root
+}

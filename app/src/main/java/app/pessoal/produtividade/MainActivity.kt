@@ -37,6 +37,7 @@ class MainActivity:Activity(){
     private var renderedTab=""
     private var mapState:TreeMapView.Camera?=null
     private var mapMoveMode=false
+    private var mcp:LocalMcp?=null
     private val collapsedBranches=mutableSetOf<String>()
     private var pendingMapFocus:String?=null
     private lateinit var store:Store;private lateinit var body:LinearLayout;private lateinit var nav:LinearLayout
@@ -47,7 +48,8 @@ class MainActivity:Activity(){
     override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("agenda",false)){tab="Agenda";render()}}
     override fun onResume(){super.onResume();if(::store.isInitialized){if(themeIsDark()!=dark){recreate();return};val now=Alerts.exact(this);if(now&&!previousExact)Alerts.restore(this);previousExact=now;render()}}
     override fun onPause(){handler.removeCallbacks(tick);super.onPause()}
-    override fun onDestroy(){handler.removeCallbacks(tick);store.close();super.onDestroy()}
+    override fun onStop(){mcp?.close();mcp=null;window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop()}
+    override fun onDestroy(){mcp?.close();handler.removeCallbacks(tick);store.close();super.onDestroy()}
     override fun onSaveInstanceState(out:Bundle){out.putString("tab",tab);out.putString("root",root);out.putString("folder",folder);out.putString("filter",filter);out.putString("search",search);out.putString("day",day.toString());out.putInt("focusMinutes",focusMinutes);out.putString("focusTask",focusTask);super.onSaveInstanceState(out)}
     private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
     private fun shape(c:Int,r:Int=14,stroke:Int?=null)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat();if(stroke!=null)setStroke(dp(1),stroke)}
@@ -147,12 +149,44 @@ class MainActivity:Activity(){
         if(tab=="Foco"&&rows.any{it.id=="focus-timer"&&!it.done&&(it.time>0||it.snooze>0)})handler.post(tick)
     }
     private fun menu(){
-        choices("Mais opções",listOf("Aparência","Resultados","Mapa mental","Permissões de alarmes","Exportar backup","Restaurar backup","Sobre e ajuda"),listOf(R.drawable.ic_moon,R.drawable.ic_tasks,R.drawable.ic_goals,R.drawable.ic_focus,R.drawable.ic_download,R.drawable.ic_upload,R.drawable.ic_lists)){i->when(i){
+        choices("Mais opções",listOf("Aparência","Resultados","Mapa mental","Permissões de alarmes","Exportar backup","Restaurar backup","Sobre e ajuda","Agente MCP"),listOf(R.drawable.ic_moon,R.drawable.ic_tasks,R.drawable.ic_goals,R.drawable.ic_focus,R.drawable.ic_download,R.drawable.ic_upload,R.drawable.ic_lists,R.drawable.ic_goals)){i->when(i){
             0->appearance();1->{tab="Resultados";render()};2->{tab="Mapa";render()};3->permissions()
             4->startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/json";putExtra(Intent.EXTRA_TITLE,"Produtividade-backup.json")},41)
             5->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/json"},42)
-            6->{tab="Ajuda";render()}
+            6->{tab="Ajuda";render()};7->mcpPanel()
         }}
+    }
+    private fun mcpPanel(){
+        val c=column()
+        val current=mcp?.takeIf{it.active}
+        add(c,label(if(current!=null)"Conexão local ativa" else "Conexão local desligada",16f,navy,true),8)
+        add(c,label("Conecte uma IA no computador via USB (ADB). O servidor só aceita conexões locais e encerra quando o aplicativo sai do primeiro plano.",13f,muted),12)
+        val write=Switch(this).apply{text="Permitir criação e edição";setTextColor(navy);isChecked=current?.allowWrite?:false;minHeight=dp(48)}
+        if(current!=null)write.setOnCheckedChangeListener{_,v->current.allowWrite=v}
+        add(c,write,10)
+        val d=sheet("Agente MCP",content=c)
+        if(current==null){
+            add(c,button("Ativar sessão",true){
+                try{
+                    val actions=McpActions(this,store){render()}
+                    val connection=LocalMcp{tool,args,allow->actions.call(tool,args,allow)}
+                    connection.allowWrite=write.isChecked;mcp=connection
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    d.dismiss();mcpPanel()
+                }catch(_:Exception){say("Não foi possível abrir a porta local.")}
+            })
+        }else{
+            add(c,label("Porta: ${LocalMcp.PORT} · chave exclusiva da sessão",13f,muted))
+            add(c,button("Copiar chave de acesso"){
+                val clipboard=getSystemService(android.content.ClipboardManager::class.java)
+                val clip=android.content.ClipData.newPlainText("Chave MCP",current.token)
+                if(Build.VERSION.SDK_INT>=33)clip.description.extras=PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)}
+                clipboard?.setPrimaryClip(clip);say("Chave copiada. Não compartilhe.")
+            })
+            add(c,button("Encerrar sessão"){current.close();mcp=null;window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);d.dismiss();mcpPanel()})
+        }
+        add(c,label("O agente não pode excluir itens, restaurar backups ou alterar permissões.",12f,muted),0)
+        showSheet(d)
     }
     private fun permissions(){val notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;val exact=Alerts.exact(this);AlertDialog.Builder(this).setTitle("Permissões dos avisos").setMessage("Notificações: ${if(notifications)"permitidas" else "bloqueadas"}\nAlarmes exatos: ${if(exact)"permitidos" else "bloqueados"}\n\nSem essas permissões, o aviso pode não aparecer ou chegar atrasado. O Android também pode bloquear avisos quando o app é forçado a parar.").setPositiveButton(if(!notifications)"Permitir notificações" else if(!exact)"Permitir alarmes" else "OK"){_,_->if(!notifications&&Build.VERSION.SDK_INT>=33)requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),8)else if(!exact&&Build.VERSION.SDK_INT>=31)startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:$packageName")))}.setNeutralButton("Configurações"){_,_->startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))}.show()}
     private fun progress(parent:LinearLayout,items:List<Item>){

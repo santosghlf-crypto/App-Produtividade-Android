@@ -49,4 +49,9 @@ class TreeLayoutTest {
         val all=layoutTree(rows,"r");val folded=visibleTreePositions(all,setOf("a"))
         assertEquals(MapOffset(30f,10f),mapOffsets(folded)["a"]);assertEquals(MapOffset(30f,10f),mapOffsets(all)["c"])
     }
+
+    @Test fun mcpReparentRejectsCyclesAndOtherTrees(){
+        val rows=listOf(item("r",kind="goal"),item("a","r"),item("b","a"),item("c","r"),item("t","c","task"),item("z",kind="goal"))
+        assertTrue(canMoveTreeItem(rows,"b","c"));assertFalse(canMoveTreeItem(rows,"a","b"));assertFalse(canMoveTreeItem(rows,"a","z"));assertFalse(canMoveTreeItem(rows,"a","t"));assertFalse(canMoveTreeItem(rows,"r","c"));assertFalse(canMoveTreeItem(rows,"b","missing"))
+    }
 }
