@@ -45,3 +45,8 @@ GitHub Actions: testes unitários de layout, vínculos, recorrência; assembleDe
 - Sessão desligada por padrão, bind somente em 127.0.0.1, chave aleatória de 256 bits por sessão, comparação em tempo constante, limite de tamanho e timeout. Encerramento ao sair do app.
 - Leitura por padrão; escrita por opção explícita. Operações restritas, sem comandos arbitrários, sem exclusão. Escritas usam a lógica de alarmes e a mesma thread principal das edições da interface. Ponte MCP via stdio no computador e ADB USB; sem hospedagem remota.
 - Testes de rejeição de ciclos e da ponte Python. Necessita teste integrado real e revisão de segurança antes de qualquer exposição remota.
+
+## Revisão 1.6
+- Worker HTTPS e Durable Object de sessão efêmera. OAuth público DCR/PKCE S256 com callback ChatGPT, códigos de uso único, credenciais aleatórias e expiração. Dados de tarefas não persistidos no servidor.
+- Serviço Android foreground dataSync iniciado pelo usuário, notificação de desconexão e limite de uma hora. Escrita revogável no celular, sem exclusão. Sem refresh token; em falhas consultar estado antes de repetir.
+- Teste integrado com cliente real e dispositivo físico permanece necessário; não considerar auditoria de segurança independente.

@@ -153,8 +153,39 @@ class MainActivity:Activity(){
             0->appearance();1->{tab="Resultados";render()};2->{tab="Mapa";render()};3->permissions()
             4->startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/json";putExtra(Intent.EXTRA_TITLE,"Produtividade-backup.json")},41)
             5->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/json"},42)
-            6->{tab="Ajuda";render()};7->mcpPanel()
+            6->{tab="Ajuda";render()};7->choices("Agente MCP",listOf("Conexão remota (internet)","Conexão local (USB)"),listOf(R.drawable.ic_goals,R.drawable.ic_phone)){if(it==0)remoteMcpPanel()else mcpPanel()}
         }}
+    }
+    private fun remoteMcpPanel(){
+        val c=column()
+        val current=RemoteMcpService.session?.takeIf{it.active.get()}
+        val status=label(current?.status?:"Desligado",16f,navy,true);add(c,status,6)
+        add(c,label("Conexão HTTPS temporária, por até 1 hora. Você pode alternar entre apps. Seus dados ficam no banco do celular; as operações solicitadas passam pelo servidor.",13f,muted),12)
+        val write=Switch(this).apply{text="Permitir criação e edição";setTextColor(navy);isChecked=current?.allowWrite?:false;minHeight=dp(48)}
+        if(current!=null)write.setOnCheckedChangeListener{_,v->current.allowWrite=v}
+        add(c,write,10)
+        val d=sheet("MCP remoto",content=c)
+        fun copy(value:String,secret:Boolean){
+            val clip=android.content.ClipData.newPlainText("Produtividade MCP",value)
+            if(secret&&Build.VERSION.SDK_INT>=33)clip.description.extras=PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)}
+            getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip);say("Copiado.")
+        }
+        add(c,button("Copiar endereço MCP"){copy(RemoteMcpService.ENDPOINT,false)})
+        if(current==null){
+            add(c,button("Ativar conexão remota",true){
+                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),19);say("Autorize as notificações e toque novamente.");return@button}
+                try{startForegroundService(Intent(this,RemoteMcpService::class.java).putExtra(RemoteMcpService.WRITE,write.isChecked));d.dismiss();say("Sessão iniciando. Abra MCP remoto para copiar o código.")}catch(_:Exception){say("Não foi possível iniciar a sessão.")}
+            })
+        }else{
+            val pair=button("Copiar código de pareamento",true){if(current.active.get()&&current.ready)copy(current.pairingCode,true)else say("Conexão indisponível.")}
+            pair.isEnabled=current.ready;add(c,pair)
+            val refresh=object:Runnable{override fun run(){if(!d.isShowing)return;status.text=if(current.active.get())current.status else "Sessão encerrada";pair.isEnabled=current.active.get()&&current.ready;handler.postDelayed(this,800)}}
+            d.setOnDismissListener{handler.removeCallbacks(refresh)}
+            add(c,button("Desconectar"){current.active.set(false);stopService(Intent(this,RemoteMcpService::class.java));d.dismiss();remoteMcpPanel()})
+            handler.post(refresh)
+        }
+        add(c,label("O código de pareamento é de uso único. Para reconectar, inicie outra sessão. O agente não pode excluir dados.",12f,muted),0)
+        showSheet(d)
     }
     private fun mcpPanel(){
         val c=column()

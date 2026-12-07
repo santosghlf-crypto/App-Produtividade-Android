@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {webcrypto} from "node:crypto";
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+import worker,{RelayRoom,validArgs} from "./worker.mjs";
+const origin="https://example.test",resource=origin+"/mcp",redirect="https://chatgpt.com/connector_platform_oauth_redirect";
+function env(){const rooms=new Map();return {ROOMS:{idFromName:n=>n,get(n){if(!rooms.has(n))rooms.set(n,new RelayRoom({},{}));const r=rooms.get(n);return {fetch:(u,i)=>r.fetch(new Request(u,i))}}}}}
+const call=(e,path,init)=>worker.fetch(new Request(origin+path,init),e);
+const post=(e,path,data,headers={})=>call(e,path,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(data)});
+test("authorization metadata, unauthenticated requests and input schema",async()=>{
+ const e=env();
+ const r=await call(e,"/mcp");assert.equal(r.status,401);assert.match(r.headers.get("www-authenticate"),/oauth-protected-resource/);
+ assert.equal((await (await call(e,"/.well-known/oauth-protected-resource/mcp")).json()).resource,resource);
+ assert.ok((await (await call(e,"/.well-known/oauth-authorization-server")).json()).code_challenge_methods_supported.includes("S256"));
+ assert.equal((await post(e,"/register",{redirect_uris:["https://evil.test/callback"]})).status,400);
+ assert.equal(validArgs("set_done",{id:"x",done:"true"}),false);assert.equal(validArgs("delete_item",{id:"x"}),false);assert.equal(validArgs("create_item",{kind:"task",title:"Study",parent_id:"r"}),true)
+});
+test("pairing, PKCE, relay, isolation and revoke",async()=>{
+ const e=env(),room="a".repeat(32),device="b".repeat(64),pair="c".repeat(64);
+ const dev=(path,extra={})=>post(e,"/device/"+path,{room,device,...extra});
+ assert.equal((await dev("start",{pair})).status,200);
+ assert.equal((await post(e,"/device/poll",{room,device:"f".repeat(64)})).status,401);
+ const reg=await (await post(e,"/register",{redirect_uris:[redirect],token_endpoint_auth_method:"none"})).json();
+ const verifier="v".repeat(43),challenge=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))).toString("base64url");
+ const p=new URLSearchParams({client_id:reg.client_id,redirect_uri:redirect,code_challenge:challenge,code_challenge_method:"S256",response_type:"code",state:"test-state",resource,scope:"produtividade",pair:room+"."+pair});
+ const auth=()=>call(e,"/authorize",{method:"POST",headers:{Origin:origin},body:p});
+ const a=await auth();assert.equal(a.status,303);const loc=new URL(a.headers.get("location"));assert.equal(loc.searchParams.get("iss"),origin);assert.equal(loc.searchParams.get("state"),"test-state");assert.equal((await auth()).status,401);
+ const code=loc.searchParams.get("code");
+ const exchange=v=>call(e,"/token",{method:"POST",body:new URLSearchParams({grant_type:"authorization_code",code,client_id:reg.client_id,redirect_uri:redirect,resource,code_verifier:v})});
+ assert.equal((await exchange("x".repeat(43))).status,400);
+ const t=await exchange(verifier);assert.equal(t.status,200);const token=(await t.json()).access_token;assert.equal((await exchange(verifier)).status,400);
+ const rpc=(method,params={},authToken=token)=>post(e,"/mcp",{jsonrpc:"2.0",id:1,method,params},{Authorization:"Bearer "+authToken});
+ assert.equal((await rpc("tools/list")).status,200);
+ assert.equal((await rpc("tools/list",{},"d".repeat(32)+"."+token.split(".")[1])).status,401);
+ const poll=dev("poll");const pending=rpc("tools/call",{name:"list_items",arguments:{limit:3}});
+ const cmd=(await (await poll).json()).command;assert.equal(cmd.tool,"list_items");
+ assert.equal((await dev("result",{id:cmd.id,value:{items:[],total:0}})).status,200);
+ const answer=await (await pending).json();assert.equal(answer.result.isError,false);
+ assert.equal((await dev("stop")).status,200);assert.equal((await rpc("tools/list")).status,401)
+});

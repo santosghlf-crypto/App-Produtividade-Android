@@ -3,3 +3,6 @@ Aplicativo pessoal nativo em Kotlin com metas, tarefas, agenda, alarmes, listas,
 
 ## Agente MCP (v1.5)
 Conexão local opcional via USB com um cliente MCP de computador. [Instruções](mcp/README.md). Não há acesso remoto direto do ChatGPT.
+
+## MCP remoto (v1.6)
+[Configuração e segurança](mcp/remote/README.md). Sessão HTTPS temporária em primeiro/segundo plano com notificação.

@@ -33,6 +33,8 @@ jobs:
           key: produtividade-debug-signing-v2
       - name: Testar ponte MCP
         run: python3 -m unittest discover -s mcp -p 'test_*.py'
+      - name: Testar servidor MCP remoto
+        run: node --test mcp/remote/worker.test.mjs
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk Produtividade.apk
       - uses: actions/upload-artifact@v4
