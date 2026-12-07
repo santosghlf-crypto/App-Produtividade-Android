@@ -8,12 +8,11 @@ import android.os.*
 import org.json.JSONObject
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
-import java.security.SecureRandom
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Foreground, explicitly enabled, one-hour bridge. Database remains on the device. */
+/** User-controlled persistent authorization; reconnecting foreground bridge. */
 class RemoteMcpService:Service(){
     companion object{
         const val BASE="https://produtividade-mcp.santosghlf.workers.dev"
@@ -22,11 +21,14 @@ class RemoteMcpService:Service(){
         private const val NOTIFICATION=4182
         const val STOP="app.pessoal.produtividade.STOP_MCP"
         const val WRITE="write"
-        private fun secret(n:Int)=ByteArray(n).also{SecureRandom().nextBytes(it)}.joinToString(""){"%02x".format(it.toInt() and 255)}
-        internal class Session(write:Boolean){
-            val room=secret(16);val device=secret(32);val pair=secret(32)
-            val pairingCode="$room.$pair"
-            val expires=SystemClock.elapsedRealtime()+3600000L
+        internal class Session(identity:RemoteMcpIdentity.Identity,write:Boolean){
+            val room=identity.room;val device=identity.device
+            @Volatile var pair=RemoteMcpIdentity.random(32)
+            val pairingCode get()="$room.$pair"
+            val revoke=AtomicBoolean(false)
+            val renewPair=AtomicBoolean(false)
+            @Volatile var paired=false
+            @Volatile var pairUntil=0L
             val active=AtomicBoolean(true)
             @Volatile var allowWrite=write
             @Volatile var status="Conectando..."
@@ -38,29 +40,31 @@ class RemoteMcpService:Service(){
     private val main=Handler(Looper.getMainLooper())
     private var owned:Session?=null
     private var worker:Thread?=null
-    private val timeout=Runnable{stopSession()}
+    private val prefs by lazy{getSharedPreferences("mcp_remote_control",MODE_PRIVATE)}
     override fun onBind(intent:Intent?)=null
     override fun onCreate(){super.onCreate();store=Store(this)}
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         if(intent?.action==STOP){stopSession();return START_NOT_STICKY}
-        if(owned!=null)return START_NOT_STICKY
+        if(owned!=null)return START_STICKY
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){stopSelf();return START_NOT_STICKY}
-        val s=Session(intent?.getBooleanExtra(WRITE,false)?:false)
+        if(intent==null&&!prefs.getBoolean("enabled",false)){stopSelf();return START_NOT_STICKY}
+        val identity=try{RemoteMcpIdentity.load(this)}catch(_:Exception){prefs.edit().putBoolean("enabled",false).apply();stopSelf();return START_NOT_STICKY}
+        val s=Session(identity,intent?.getBooleanExtra(WRITE,false)?:false)
+        prefs.edit().putBoolean("enabled",true).apply()
         owned=s;session=s
         val nm=getSystemService(NotificationManager::class.java)
         nm?.createNotificationChannel(NotificationChannel(CHANNEL,"Agente MCP remoto",NotificationManager.IMPORTANCE_LOW))
         val stop=PendingIntent.getService(this,0,Intent(this,RemoteMcpService::class.java).setAction(STOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification=Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("Agente MCP remoto ativo").setContentText("Sessão temporária • toque para abrir o app")
+            .setContentTitle("Agente MCP remoto ativo").setContentText("Conexão autorizada • toque para abrir o app")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null,"Desconectar",stop).build()).build()
         startForeground(NOTIFICATION,notification)
-        main.postDelayed(timeout,3600000L)
         val actions=McpActions(this,store){}
         worker=Thread({runSession(s,actions)},"remote-mcp").apply{isDaemon=true;start()}
-        return START_NOT_STICKY
+        return START_STICKY
     }
-    private fun stopSession(){owned?.active?.set(false);owned?.ready=false;stopSelf()}
+    private fun stopSession(){prefs.edit().putBoolean("enabled",false).apply();owned?.active?.set(false);owned?.ready=false;stopSelf()}
     private fun request(s:Session,path:String,extra:JSONObject=JSONObject()):JSONObject{
         val payload=extra.put("room",s.room).put("device",s.device).toString().toByteArray(Charsets.UTF_8)
         val c=URL("$BASE/device/$path").openConnection() as HttpsURLConnection
@@ -69,34 +73,52 @@ class RemoteMcpService:Service(){
             c.setRequestProperty("Content-Type","application/json");c.setFixedLengthStreamingMode(payload.size)
             c.outputStream.use{it.write(payload)}
             val status=c.responseCode
-            if(status !in 200..299)throw IllegalStateException("HTTP $status")
+            if(status !in 200..299)throw HttpFailure(status)
             val bytes=c.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val buf=ByteArray(4096);while(true){val n=input.read(buf);if(n<0)break;require(out.size()+n<=1048576);out.write(buf,0,n)};out.toByteArray()}
             return JSONObject(String(bytes,Charsets.UTF_8))
         }finally{c.disconnect()}
     }
+    private class HttpFailure(val status:Int):Exception("HTTP $status")
     private fun runSession(s:Session,actions:McpActions){
+        var delay=1000L
         try{
-            request(s,"start",JSONObject().put("pair",s.pair))
-            if(!s.active.get())return
-            s.status="Conectado • aguardando agente";s.ready=true
-            while(s.active.get()&&SystemClock.elapsedRealtime()<s.expires){
-                val response=request(s,"poll")
-                val command=response.optJSONObject("command")?:continue
-                if(!s.active.get())break
-                val id=command.getString("id")
-                val task=FutureTask<JSONObject>{
-                    if(!s.active.get()||SystemClock.elapsedRealtime()>=s.expires)JSONObject().put("error","Sessão encerrada")
-                    else try{actions.call(command.getString("tool"),command.optJSONObject("arguments")?:JSONObject(),s.allowWrite)}
-                    catch(e:IllegalArgumentException){JSONObject().put("error",e.message?:"Argumentos inválidos")}
-                    catch(_:Exception){JSONObject().put("error","Falha ao executar operação")}
+            while(s.active.get()){
+                try{
+                    if(s.revoke.get()){
+                        request(s,"revoke")
+                        s.paired=false;s.ready=false;s.revoke.set(false)
+                        s.pair=RemoteMcpIdentity.random(32);s.status="Autorização revogada; novo pareamento disponível"
+                    }
+                    val started=request(s,"start",JSONObject().put("pair",s.pair))
+                    s.paired=started.optBoolean("paired");s.pairUntil=SystemClock.elapsedRealtime()+600000L
+                    s.ready=true;delay=1000L
+                    while(s.active.get()&&!s.revoke.get()){
+                        if(s.renewPair.getAndSet(false)&&!s.paired){s.pair=RemoteMcpIdentity.random(32);break}
+                        s.status=if(s.paired)"Autorizado • conectado" else if(SystemClock.elapsedRealtime()>=s.pairUntil)"Código expirado • gere outro" else "Conectado • autorize o plugin"
+                        val response=request(s,"poll")
+                        s.paired=response.optBoolean("paired",s.paired)
+                        val command=response.optJSONObject("command")?:continue
+                        if(!s.active.get()||s.revoke.get())break
+                        val id=command.getString("id")
+                        val task=FutureTask<JSONObject>{
+                            if(!s.active.get()||s.revoke.get())JSONObject().put("error","Conexão desativada")
+                            else try{actions.call(command.getString("tool"),command.optJSONObject("arguments")?:JSONObject(),s.allowWrite)}
+                            catch(e:IllegalArgumentException){JSONObject().put("error",e.message?:"Argumentos inválidos")}
+                            catch(_:Exception){JSONObject().put("error","Falha ao executar operação")}
+                        }
+                        main.post(task)
+                        val value=try{task.get(10,TimeUnit.SECONDS)}catch(_:Exception){task.cancel(false);JSONObject().put("error","Operação interrompida; consulte o estado antes de repetir")}
+                        if(!s.active.get()||s.revoke.get())break
+                        try{request(s,"result",JSONObject().put("id",id).put("value",value))}
+                        catch(e:HttpFailure){if(e.status!=409)throw e}
+                    }
+                }catch(_:Exception){
+                    s.ready=false;s.status=if(s.revoke.get())"Revogação pendente • aguardando internet" else "Reconectando..."
+                    if(s.active.get())try{Thread.sleep(delay)}catch(_:InterruptedException){}
+                    delay=(delay*2).coerceAtMost(30000)
                 }
-                main.post(task)
-                val result=try{task.get(10,TimeUnit.SECONDS)}catch(_:Exception){task.cancel(false);JSONObject().put("error","Operação interrompida; consulte o estado antes de repetir")}
-                if(!s.active.get())break
-                request(s,"result",JSONObject().put("id",id).put("value",result))
             }
-        }catch(_:Exception){s.status="Conexão encerrada por falha de rede ou sessão expirada"}
-        finally{
+        }finally{
             s.active.set(false);s.ready=false
             runCatching{request(s,"stop")}
             main.post{if(owned===s)stopSelf()}
@@ -105,7 +127,6 @@ class RemoteMcpService:Service(){
     override fun onDestroy(){
         owned?.active?.set(false);owned?.ready=false
         if(session===owned)session=null
-        main.removeCallbacks(timeout)
         stopForeground(STOP_FOREGROUND_REMOVE)
         store.close()
         super.onDestroy()

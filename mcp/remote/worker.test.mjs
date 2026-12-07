@@ -4,7 +4,7 @@ import {webcrypto} from "node:crypto";
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 import worker,{RelayRoom,validArgs} from "./worker.mjs";
 const origin="https://example.test",resource=origin+"/mcp",redirect="https://chatgpt.com/connector_platform_oauth_redirect";
-function env(){const rooms=new Map();return {ROOMS:{idFromName:n=>n,get(n){if(!rooms.has(n))rooms.set(n,new RelayRoom({},{}));const r=rooms.get(n);return {fetch:(u,i)=>r.fetch(new Request(u,i))}}}}}
+function env(){const rooms=new Map(),storage=new Map();return {restart(){rooms.clear()},ROOMS:{idFromName:n=>n,get(n){if(!rooms.has(n)){const sql={exec(q,value){if(q.startsWith("INSERT"))storage.set(n,value);if(q.startsWith("DELETE"))storage.delete(n);return {toArray:()=>storage.has(n)?[{value:storage.get(n)}]:[]}}};rooms.set(n,new RelayRoom({storage:{sql}},{}))}const r=rooms.get(n);return {fetch:(u,i)=>r.fetch(new Request(u,i))}}}}}
 const call=(e,path,init)=>worker.fetch(new Request(origin+path,init),e);
 const post=(e,path,data,headers={})=>call(e,path,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(data)});
 test("authorization metadata, unauthenticated requests and input schema",async()=>{
@@ -28,7 +28,7 @@ test("pairing, PKCE, relay, isolation and revoke",async()=>{
  const code=loc.searchParams.get("code");
  const exchange=v=>call(e,"/token",{method:"POST",body:new URLSearchParams({grant_type:"authorization_code",code,client_id:reg.client_id,redirect_uri:redirect,resource,code_verifier:v})});
  assert.equal((await exchange("x".repeat(43))).status,400);
- const t=await exchange(verifier);assert.equal(t.status,200);const token=(await t.json()).access_token;assert.equal((await exchange(verifier)).status,400);
+ const t=await exchange(verifier);assert.equal(t.status,200);const credentials=await t.json();let token=credentials.access_token;assert.equal((await exchange(verifier)).status,400);
  const rpc=(method,params={},authToken=token)=>post(e,"/mcp",{jsonrpc:"2.0",id:1,method,params},{Authorization:"Bearer "+authToken});
  assert.equal((await rpc("tools/list")).status,200);
  assert.equal((await rpc("tools/list",{},"d".repeat(32)+"."+token.split(".")[1])).status,401);
@@ -36,5 +36,14 @@ test("pairing, PKCE, relay, isolation and revoke",async()=>{
  const cmd=(await (await poll).json()).command;assert.equal(cmd.tool,"list_items");
  assert.equal((await dev("result",{id:cmd.id,value:{items:[],total:0}})).status,200);
  const answer=await (await pending).json();assert.equal(answer.result.isError,false);
- assert.equal((await dev("stop")).status,200);assert.equal((await rpc("tools/list")).status,401)
+ assert.equal((await dev("stop")).status,200);assert.equal((await rpc("tools/list")).status,200);
+ e.restart();
+ assert.equal((await rpc("tools/list")).status,200);
+ const offline=await (await rpc("tools/call",{name:"status"})).json();assert.equal(offline.result.isError,true);
+ const refresh=()=>call(e,"/token",{method:"POST",body:new URLSearchParams({grant_type:"refresh_token",refresh_token:credentials.refresh_token,client_id:reg.client_id,resource})});
+ const next=await refresh();assert.equal(next.status,200);const renewed=await next.json();assert.equal((await refresh()).status,400);
+ assert.equal((await rpc("tools/list")).status,401);token=renewed.access_token;assert.equal((await rpc("tools/list")).status,200);
+ assert.equal((await (await dev("start",{pair})).json()).paired,true);
+ assert.equal((await dev("revoke")).status,200);assert.equal((await rpc("tools/list")).status,401);
+ assert.equal((await call(e,"/token",{method:"POST",body:new URLSearchParams({grant_type:"refresh_token",refresh_token:renewed.refresh_token,client_id:reg.client_id,resource})})).status,400)
 });

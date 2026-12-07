@@ -50,3 +50,6 @@ GitHub Actions: testes unitários de layout, vínculos, recorrência; assembleDe
 - Worker HTTPS e Durable Object de sessão efêmera. OAuth público DCR/PKCE S256 com callback ChatGPT, códigos de uso único, credenciais aleatórias e expiração. Dados de tarefas não persistidos no servidor.
 - Serviço Android foreground dataSync iniciado pelo usuário, notificação de desconexão e limite de uma hora. Escrita revogável no celular, sem exclusão. Sem refresh token; em falhas consultar estado antes de repetir.
 - Teste integrado com cliente real e dispositivo físico permanece necessário; não considerar auditoria de segurança independente.
+
+## Revisão 1.7
+- Hashes de credenciais OAuth persistidos em SQLite do Durable Object; refresh rotativo, access token de 1h, autorização sem prazo fixo. Pausa distinta de revogação. Identidade cifrada no Android Keystore. Reconexão progressiva, sem repetição automática de escrita. Teste de persistência após reconstrução do objeto, renovação e revogação com mock; validação real pendente.

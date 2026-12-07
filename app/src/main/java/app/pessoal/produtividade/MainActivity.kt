@@ -160,7 +160,7 @@ class MainActivity:Activity(){
         val c=column()
         val current=RemoteMcpService.session?.takeIf{it.active.get()}
         val status=label(current?.status?:"Desligado",16f,navy,true);add(c,status,6)
-        add(c,label("Conexão HTTPS temporária, por até 1 hora. Você pode alternar entre apps. Seus dados ficam no banco do celular; as operações solicitadas passam pelo servidor.",13f,muted),12)
+        add(c,label("Autorize o plugin uma vez. A autorização é renovada automaticamente. O agente funciona enquanto a conexão do celular estiver ativa; as operações solicitadas passam pelo servidor.",13f,muted),12)
         val write=Switch(this).apply{text="Permitir criação e edição";setTextColor(navy);isChecked=current?.allowWrite?:false;minHeight=dp(48)}
         if(current!=null)write.setOnCheckedChangeListener{_,v->current.allowWrite=v}
         add(c,write,10)
@@ -177,14 +177,16 @@ class MainActivity:Activity(){
                 try{startForegroundService(Intent(this,RemoteMcpService::class.java).putExtra(RemoteMcpService.WRITE,write.isChecked));d.dismiss();say("Sessão iniciando. Abra MCP remoto para copiar o código.")}catch(_:Exception){say("Não foi possível iniciar a sessão.")}
             })
         }else{
-            val pair=button("Copiar código de pareamento",true){if(current.active.get()&&current.ready)copy(current.pairingCode,true)else say("Conexão indisponível.")}
-            pair.isEnabled=current.ready;add(c,pair)
-            val refresh=object:Runnable{override fun run(){if(!d.isShowing)return;status.text=if(current.active.get())current.status else "Sessão encerrada";pair.isEnabled=current.active.get()&&current.ready;handler.postDelayed(this,800)}}
+            val pair=button("Copiar código de pareamento",true){if(current.active.get()&&current.ready&&!current.paired&&SystemClock.elapsedRealtime()<current.pairUntil)copy(current.pairingCode,true)else say("Conexão indisponível ou código expirado.")}
+            pair.isEnabled=current.ready&&!current.paired;add(c,pair)
+            val renew=button("Gerar novo código"){current.renewPair.set(true);say("Aguarde a atualização do código.")};add(c,renew)
+            val refresh=object:Runnable{override fun run(){if(!d.isShowing)return;status.text=if(current.active.get())current.status else "Sessão encerrada";pair.isEnabled=current.active.get()&&current.ready&&!current.paired&&SystemClock.elapsedRealtime()<current.pairUntil;renew.visibility=if(current.paired)View.GONE else View.VISIBLE;pair.visibility=if(current.paired)View.GONE else View.VISIBLE;handler.postDelayed(this,800)}}
             d.setOnDismissListener{handler.removeCallbacks(refresh)}
-            add(c,button("Desconectar"){current.active.set(false);stopService(Intent(this,RemoteMcpService::class.java));d.dismiss();remoteMcpPanel()})
+            add(c,button("Pausar conexão"){startService(Intent(this,RemoteMcpService::class.java).setAction(RemoteMcpService.STOP));d.dismiss();say("Conexão pausada. A autorização permanece salva.")})
+            add(c,button("Revogar autorização"){AlertDialog.Builder(this).setTitle("Revogar acesso do plugin?").setMessage("O plugin perderá a autorização. Suas tarefas não serão apagadas. A revogação será enviada ao servidor assim que houver conexão.").setNegativeButton("Cancelar",null).setPositiveButton("Revogar"){_,_->current.allowWrite=false;write.isChecked=false;current.revoke.set(true);current.status="Revogando autorização..."}.show()})
             handler.post(refresh)
         }
-        add(c,label("O código de pareamento é de uso único. Para reconectar, inicie outra sessão. O agente não pode excluir dados.",12f,muted),0)
+        add(c,label("O código inicial vale 10 minutos e é de uso único. Pausar mantém a autorização; revogar exige novo pareamento. O agente não pode excluir dados.",12f,muted),0)
         showSheet(d)
     }
     private fun mcpPanel(){
