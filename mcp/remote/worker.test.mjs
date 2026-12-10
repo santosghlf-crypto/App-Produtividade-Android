@@ -57,3 +57,50 @@ test("pairing, PKCE, relay, isolation and revoke",async()=>{
  assert.equal((await dev("revoke")).status,200);assert.equal((await rpc("tools/list")).status,401);
  assert.equal((await call(e,"/token",{method:"POST",body:new URLSearchParams({grant_type:"refresh_token",refresh_token:renewed.refresh_token,client_id:reg.client_id,resource})})).status,400)
 });
+
+async function pairingFixture(){
+ const e=env(), room="1".repeat(32), device="2".repeat(64);
+ const dev=(path,extra={})=>post(e,"/device/"+path,{room,device,...extra});
+ const reg=await (await post(e,"/register",{redirect_uris:[redirect],token_endpoint_auth_method:"none"})).json();
+ const verifier="v".repeat(43),challenge=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))).toString("base64url");
+ const authorize=pair=>call(e,"/authorize",{method:"POST",headers:{Origin:origin},body:new URLSearchParams({client_id:reg.client_id,redirect_uri:redirect,code_challenge:challenge,code_challenge_method:"S256",response_type:"code",state:"test-only",resource,scope:"produtividade",pair:room+"."+pair})});
+ const exchange=code=>call(e,"/token",{method:"POST",body:new URLSearchParams({grant_type:"authorization_code",code,client_id:reg.client_id,redirect_uri:redirect,resource,code_verifier:verifier})});
+ return {e,dev,authorize,exchange};
+}
+test("renewal acknowledges only registered codes and preserves an in-flight browser connection",async()=>{
+ const {dev,authorize,exchange}=await pairingFixture(), first="3".repeat(64), next="4".repeat(64);
+ const original=await dev("start",{pair:first});
+ assert.equal(original.status,200);
+ assert.equal((await original.json()).pair_accepted,true);
+ const callback=await authorize(first);
+ assert.equal(callback.status,303);
+ const start=await dev("start",{pair:next});
+ assert.equal(start.status,200);
+ assert.deepEqual(await start.json(),{ok:true,paired:false,pair_accepted:false});
+ const fail=await authorize(next);
+ assert.equal(fail.status,401);
+ assert.equal((await fail.json()).error,"Código inválido, utilizado ou sessão expirada");
+ const code=new URL(callback.headers.get("location")).searchParams.get("code");
+ assert.equal((await exchange(code)).status,200);
+ assert.deepEqual(await (await dev("start",{pair:next})).json(),{ok:true,paired:true,pair_accepted:false});
+});
+test("an ordinary start after a Worker instance restart restores valid pairing",async()=>{
+ const {e,dev,authorize}=await pairingFixture(), pair="5".repeat(64);
+ assert.equal((await dev("start",{pair})).status,200);
+ e.restart();
+ assert.equal((await authorize(pair)).status,401);
+ assert.equal((await dev("start",{pair})).status,200);
+ assert.equal((await authorize(pair)).status,303);
+});
+
+test("an abandoned browser attempt expires and the next code can be confirmed",async t=>{
+ const now=Date.now();
+ const clock=t.mock.method(Date,"now",()=>now);
+ const {dev,authorize}=await pairingFixture(), first="6".repeat(64), next="7".repeat(64);
+ assert.equal((await (await dev("start",{pair:first})).json()).pair_accepted,true);
+ assert.equal((await authorize(first)).status,303);
+ assert.equal((await (await dev("start",{pair:next})).json()).pair_accepted,false);
+ clock.mock.mockImplementation(()=>now+120001);
+ assert.equal((await (await dev("start",{pair:next})).json()).pair_accepted,true);
+ assert.equal((await authorize(next)).status,303);
+});

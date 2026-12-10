@@ -72,8 +72,9 @@ export class RelayRoom {
    const [device,pair]=await Promise.all([digest(a.device),digest(a.pair)]);
    if(this.auth&&!eq(device,this.auth.device))return err("Não autorizado",401);
    if(!this.auth)this.auth={device,pair:null,pairUntil:0,code:null,access:null,refresh:null};
-   if(!this.paired()&&(!this.auth.code||this.auth.code.expires<Date.now())){this.auth.pair=pair;this.auth.pairUntil=Date.now()+600000;this.auth.code=null;this.save()}
-   this.last=Date.now();return json({ok:true,paired:this.paired()})
+   const pairAccepted=!this.paired()&&(!this.auth.code||this.auth.code.expires<Date.now());
+   if(pairAccepted){this.auth.pair=pair;this.auth.pairUntil=Date.now()+600000;this.auth.code=null;this.save()}
+   this.last=Date.now();return json({ok:true,paired:this.paired(),pair_accepted:pairAccepted})
   }
   if(!this.auth)return err("invalid_token",401);
   if(path==="authorize"){

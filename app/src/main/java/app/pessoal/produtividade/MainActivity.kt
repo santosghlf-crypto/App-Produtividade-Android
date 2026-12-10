@@ -177,10 +177,10 @@ class MainActivity:Activity(){
                 try{startForegroundService(Intent(this,RemoteMcpService::class.java).putExtra(RemoteMcpService.WRITE,write.isChecked));d.dismiss();say("Sessão iniciando. Abra MCP remoto para copiar o código.")}catch(_:Exception){say("Não foi possível iniciar a sessão.")}
             })
         }else{
-            val pair=button("Copiar código de pareamento",true){if(current.active.get()&&current.ready&&!current.paired&&SystemClock.elapsedRealtime()<current.pairUntil)copy(current.pairingCode,true)else say("Conexão indisponível ou código expirado.")}
-            pair.isEnabled=current.ready&&!current.paired;add(c,pair)
-            val renew=button("Gerar novo código"){current.renewPair.set(true);say("Aguarde a atualização do código.")};add(c,renew)
-            val refresh=object:Runnable{override fun run(){if(!d.isShowing)return;status.text=if(current.active.get())current.status else "Sessão encerrada";pair.isEnabled=current.active.get()&&current.ready&&!current.paired&&SystemClock.elapsedRealtime()<current.pairUntil;renew.visibility=if(current.paired)View.GONE else View.VISIBLE;pair.visibility=if(current.paired)View.GONE else View.VISIBLE;handler.postDelayed(this,800)}}
+            val pair=button("Copiar código de pareamento",true){current.currentPairingCode()?.let{copy(it,true)}?:say("Aguarde a confirmação do código ou gere outro se expirou.")}
+            pair.isEnabled=current.currentPairingCode()!=null;add(c,pair)
+            val renew=button("Gerar novo código"){current.renewPair.set(true);pair.isEnabled=false;say("Aguarde a confirmação do código.")};add(c,renew)
+            val refresh=object:Runnable{override fun run(){if(!d.isShowing)return;status.text=if(current.active.get())current.status else "Sessão encerrada";pair.isEnabled=current.currentPairingCode()!=null;renew.visibility=if(current.paired)View.GONE else View.VISIBLE;pair.visibility=if(current.paired)View.GONE else View.VISIBLE;handler.postDelayed(this,800)}}
             d.setOnDismissListener{handler.removeCallbacks(refresh)}
             add(c,button("Pausar conexão"){startService(Intent(this,RemoteMcpService::class.java).setAction(RemoteMcpService.STOP));d.dismiss();say("Conexão pausada. A autorização permanece salva.")})
             add(c,button("Revogar autorização"){AlertDialog.Builder(this).setTitle("Revogar acesso do plugin?").setMessage("O plugin perderá a autorização. Suas tarefas não serão apagadas. A revogação será enviada ao servidor assim que houver conexão.").setNegativeButton("Cancelar",null).setPositiveButton("Revogar"){_,_->current.allowWrite=false;write.isChecked=false;current.revoke.set(true);current.status="Revogando autorização..."}.show()})

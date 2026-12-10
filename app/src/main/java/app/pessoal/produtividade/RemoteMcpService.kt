@@ -24,15 +24,19 @@ class RemoteMcpService:Service(){
         internal class Session(identity:RemoteMcpIdentity.Identity,write:Boolean){
             val room=identity.room;val device=identity.device
             @Volatile var pair=RemoteMcpIdentity.random(32)
-            val pairingCode get()="$room.$pair"
+            fun currentPairingCode():String?{
+                val candidate=confirmedPair?:return null
+                if(!active.get()||paired||renewPair.get()||revoke.get()||SystemClock.elapsedRealtime()>=candidate.until)return null
+                return candidate.value
+            }
+            data class ConfirmedPair(val value:String,val until:Long)
+            @Volatile var confirmedPair:ConfirmedPair?=null
             val revoke=AtomicBoolean(false)
             val renewPair=AtomicBoolean(false)
             @Volatile var paired=false
-            @Volatile var pairUntil=0L
             val active=AtomicBoolean(true)
             @Volatile var allowWrite=write
             @Volatile var status="Conectando..."
-            @Volatile var ready=false
         }
         @Volatile internal var session:Session?=null;private set
     }
@@ -64,7 +68,7 @@ class RemoteMcpService:Service(){
         worker=Thread({runSession(s,actions)},"remote-mcp").apply{isDaemon=true;start()}
         return START_STICKY
     }
-    private fun stopSession(){prefs.edit().putBoolean("enabled",false).apply();owned?.active?.set(false);owned?.ready=false;stopSelf()}
+    private fun stopSession(){prefs.edit().putBoolean("enabled",false).apply();owned?.active?.set(false);owned?.confirmedPair=null;stopSelf()}
     private fun request(s:Session,path:String,extra:JSONObject=JSONObject()):JSONObject{
         val payload=extra.put("room",s.room).put("device",s.device).toString().toByteArray(Charsets.UTF_8)
         val c=URL("$BASE/device/$path").openConnection() as HttpsURLConnection
@@ -86,17 +90,35 @@ class RemoteMcpService:Service(){
                 try{
                     if(s.revoke.get()){
                         request(s,"revoke")
-                        s.paired=false;s.ready=false;s.revoke.set(false)
+                        s.paired=false;s.confirmedPair=null;s.revoke.set(false)
                         s.pair=RemoteMcpIdentity.random(32);s.status="Autorização revogada; novo pareamento disponível"
                     }
-                    val started=request(s,"start",JSONObject().put("pair",s.pair))
-                    s.paired=started.optBoolean("paired");s.pairUntil=SystemClock.elapsedRealtime()+600000L
-                    s.ready=true;delay=1000L
+                    s.confirmedPair=null
+                    val pair=s.pair
+                    val startedAt=SystemClock.elapsedRealtime()
+                    val started=request(s,"start",JSONObject().put("pair",pair))
+                    s.paired=started.optBoolean("paired")
+                    val supported=started.has("pair_accepted")
+                    if(!s.paired&&started.optBoolean("pair_accepted"))s.confirmedPair=Session.ConfirmedPair("${s.room}.$pair",startedAt+600000L)
+                    val retryAt=startedAt+15000L
+                    delay=1000L
                     while(s.active.get()&&!s.revoke.get()){
-                        if(s.renewPair.getAndSet(false)&&!s.paired){s.pair=RemoteMcpIdentity.random(32);break}
-                        s.status=if(s.paired)"Autorizado • conectado" else if(SystemClock.elapsedRealtime()>=s.pairUntil)"Código expirado • gere outro" else "Conectado • autorize o plugin"
+                        if(s.renewPair.get()){
+                            s.confirmedPair=null
+                            s.renewPair.set(false)
+                            if(!s.paired){s.pair=RemoteMcpIdentity.random(32);break}
+                        }
+                        if(!s.paired&&supported&&s.confirmedPair==null&&SystemClock.elapsedRealtime()>=retryAt)break
+                        s.status=when{
+                            s.paired->"Autorizado • conectado"
+                            !supported->"O servidor ainda não confirma os códigos"
+                            s.confirmedPair==null->"Aguardando o servidor confirmar o código"
+                            s.currentPairingCode()==null->"Código expirado • gere outro"
+                            else->"Conectado • autorize o plugin"
+                        }
                         val response=request(s,"poll")
                         s.paired=response.optBoolean("paired",s.paired)
+                        if(s.paired)s.confirmedPair=null
                         val command=response.optJSONObject("command")?:continue
                         if(!s.active.get()||s.revoke.get())break
                         val id=command.getString("id")
@@ -113,19 +135,19 @@ class RemoteMcpService:Service(){
                         catch(e:HttpFailure){if(e.status!=409)throw e}
                     }
                 }catch(_:Exception){
-                    s.ready=false;s.status=if(s.revoke.get())"Revogação pendente • aguardando internet" else "Reconectando..."
+                    s.confirmedPair=null;s.status=if(s.revoke.get())"Revogação pendente • aguardando internet" else "Reconectando..."
                     if(s.active.get())try{Thread.sleep(delay)}catch(_:InterruptedException){}
                     delay=(delay*2).coerceAtMost(30000)
                 }
             }
         }finally{
-            s.active.set(false);s.ready=false
+            s.active.set(false);s.confirmedPair=null
             runCatching{request(s,"stop")}
             main.post{if(owned===s)stopSelf()}
         }
     }
     override fun onDestroy(){
-        owned?.active?.set(false);owned?.ready=false
+        owned?.active?.set(false);owned?.confirmedPair=null
         if(session===owned)session=null
         stopForeground(STOP_FOREGROUND_REMOVE)
         store.close()
