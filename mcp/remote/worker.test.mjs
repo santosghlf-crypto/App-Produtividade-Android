@@ -23,6 +23,16 @@ test("pairing, PKCE, relay, isolation and revoke",async()=>{
  const reg=await (await post(e,"/register",{redirect_uris:[redirect],token_endpoint_auth_method:"none"})).json();
  const verifier="v".repeat(43),challenge=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))).toString("base64url");
  const p=new URLSearchParams({client_id:reg.client_id,redirect_uri:redirect,code_challenge:challenge,code_challenge_method:"S256",response_type:"code",state:"test-state",resource,scope:"produtividade",pair:room+"."+pair});
+ const q=new URLSearchParams(p);q.delete("pair");
+ const form=await call(e,"/authorize?"+q);
+ assert.equal(form.status,200);
+ assert.equal(form.headers.get("referrer-policy"),"strict-origin");
+ assert.match(form.headers.get("content-security-policy"),/form-action 'self'/);
+ assert.equal(form.headers.get("cache-control"),"no-store");
+ for(const sent of [undefined,"null","https://other.example"]){
+  const rejected=await call(e,"/authorize",{method:"POST",headers:sent===undefined?{}:{Origin:sent},body:p});
+  assert.equal(rejected.status,403);assert.equal((await rejected.json()).error,"Origem inválida");
+ }
  const auth=()=>call(e,"/authorize",{method:"POST",headers:{Origin:origin},body:p});
  const a=await auth();assert.equal(a.status,303);const loc=new URL(a.headers.get("location"));assert.equal(loc.searchParams.get("iss"),origin);assert.equal(loc.searchParams.get("state"),"test-state");assert.equal((await auth()).status,401);
  const code=loc.searchParams.get("code");
