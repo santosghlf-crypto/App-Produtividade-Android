@@ -24,9 +24,9 @@ class RemoteMcpService:Service(){
         internal class Session(identity:RemoteMcpIdentity.Identity,write:Boolean){
             val room=identity.room;val device=identity.device
             @Volatile var pair=RemoteMcpIdentity.random(32)
-            fun currentPairingCode():String?{
+            fun currentPairingCode(now:Long=SystemClock.elapsedRealtime()):String?{
                 val candidate=confirmedPair?:return null
-                if(!active.get()||paired||renewPair.get()||revoke.get()||SystemClock.elapsedRealtime()>=candidate.until)return null
+                if(!active.get()||paired||renewPair.get()||revoke.get()||now>=candidate.until)return null
                 return candidate.value
             }
             data class ConfirmedPair(val value:String,val until:Long)
